@@ -579,6 +579,11 @@ func (t *translator) binaryExpr(e *ast.BinaryExpr, inType super.Type) (sem.Expr,
 	if op == "." {
 		return t.dot(e, inType)
 	}
+	if op == "in" || op == "not in" {
+		if subquery, ok := e.RHS.(*ast.SubqueryExpr); ok {
+			subquery.Array = true
+		}
+	}
 	lhs, lhsType := t.expr(e.LHS, inType)
 	rhs, rhsType := t.expr(e.RHS, inType)
 	if op == "like" || op == "not like" {
@@ -605,6 +610,9 @@ func (t *translator) binaryExpr(e *ast.BinaryExpr, inType super.Type) (sem.Expr,
 	if op == "in" || op == "not in" {
 		if q, ok := rhs.(*sem.SubqueryExpr); ok {
 			q.Array = true
+			if _, ok := e.LHS.(*ast.TupleExpr); ok {
+				lhs, lhsType = t.alignTupleWithSubqueryColumns(lhs, lhsType, rhsType)
+			}
 		}
 	}
 	switch op {
@@ -636,6 +644,47 @@ func (t *translator) binaryExpr(e *ast.BinaryExpr, inType super.Type) (sem.Expr,
 		LHS:  lhs,
 		RHS:  rhs,
 	}, t.checker.binary(e.Op, e, e.LHS, e.RHS, lhsType, rhsType)
+}
+
+func (t *translator) alignTupleWithSubqueryColumns(lhs sem.Expr, lhsType, rhsType super.Type) (sem.Expr, super.Type) {
+	lhsRecordExpr, ok := lhs.(*sem.RecordExpr)
+	if !ok {
+		return lhs, lhsType
+	}
+	lhsRecordType := super.TypeRecordOf(lhsType)
+	if lhsRecordType == nil {
+		return lhs, lhsType
+	}
+	rhsArrayType, ok := super.TypeUnder(rhsType).(*super.TypeArray)
+	if !ok {
+		return lhs, lhsType
+	}
+	rhsRecordType := super.TypeRecordOf(rhsArrayType.Type)
+	if rhsRecordType == nil {
+		return lhs, lhsType
+	}
+	if len(lhsRecordExpr.Elems) != len(lhsRecordType.Fields) || len(lhsRecordType.Fields) != len(rhsRecordType.Fields) {
+		return lhs, lhsType
+	}
+	elems := make([]sem.RecordElem, 0, len(lhsRecordExpr.Elems))
+	fields := make([]super.Field, 0, len(lhsRecordType.Fields))
+	for i, elem := range lhsRecordExpr.Elems {
+		fieldElem, ok := elem.(*sem.FieldElem)
+		if !ok {
+			return lhs, lhsType
+		}
+		name := rhsRecordType.Fields[i].Name
+		elems = append(elems, &sem.FieldElem{
+			Node:  fieldElem.Node,
+			Name:  name,
+			Value: fieldElem.Value,
+		})
+		fields = append(fields, super.NewField(name, lhsRecordType.Fields[i].Type))
+	}
+	return &sem.RecordExpr{
+		Node:  lhsRecordExpr.Node,
+		Elems: elems,
+	}, t.sctx.MustLookupTypeRecord(fields)
 }
 
 func (t *translator) stringy(loc ast.Node, typ super.Type) {
