@@ -1,0 +1,26 @@
+spq: |
+  WITH employees(employee_id, name, department_id, job_title, office) AS (
+    VALUES
+      (1, 'Alice Chen', 10, 'Manager', 'Sales'),
+      (2, 'Bob Smith', 10, 'Manager', 'Marketing'),
+      (3, 'Carol Jones', 20, 'Analyst', 'Sales'),
+      (4, 'David Lee', 15, 'Director', 'Engineering'),
+      (5, 'Eve Williams', 20, 'Analyst', 'Marketing'),
+      (6, 'Frank Brown', 30, 'Developer', 'Engineering'),
+      (7, 'Grace Davis', 25, 'Consultant', 'Marketing')
+  )
+  SELECT employee_id, name, department_id, job_title
+  FROM employees
+  WHERE (department_id, job_title) IN (
+    SELECT department_id, job_title
+    FROM employees
+    WHERE office = 'Sales'
+  )
+# This completes the fix by asserting tuple IN (subquery) parity in VAM too.
+vector: true
+
+output: |
+  {employee_id:1,name:"Alice Chen",department_id:10,job_title:"Manager"}
+  {employee_id:2,name:"Bob Smith",department_id:10,job_title:"Manager"}
+  {employee_id:3,name:"Carol Jones",department_id:20,job_title:"Analyst"}
+  {employee_id:5,name:"Eve Williams",department_id:20,job_title:"Analyst"}

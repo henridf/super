@@ -258,7 +258,7 @@ func (p *PredicateWalk) Eval(vecs ...vector.Any) vector.Any {
 	}
 	switch rhs := rhs.(type) {
 	case *vector.Record:
-		out := vector.NewFalse(lhs.Len())
+		out := p.evalRecord(lhs, rhs, index)
 		for _, f := range rhs.Fields {
 			if index != nil {
 				f = vector.Pick(f, index)
@@ -286,6 +286,52 @@ func (p *PredicateWalk) Eval(vecs ...vector.Any) vector.Any {
 	default:
 		return p.pred(lhs, rhsOrig)
 	}
+}
+
+func (p *PredicateWalk) evalRecord(lhs vector.Any, rhs *vector.Record, rhsIndex []uint32) *vector.Bool {
+	length := lhs.Len()
+	lhsNulls := vector.NullsOf(lhs)
+	rhsNulls := rhs.Nulls
+	if rhsIndex != nil {
+		rhsNulls = rhsNulls.Pick(rhsIndex)
+	}
+	recordNulls := bitvec.Or(lhsNulls, rhsNulls)
+	lhs = vector.Under(lhs)
+	var lhsIndex []uint32
+	if view, ok := lhs.(*vector.View); ok {
+		lhs = view.Any
+		lhsIndex = view.Index
+	}
+	lhsRecord, ok := lhs.(*vector.Record)
+	if !ok || lhsRecord.Type().ID() != rhs.Type().ID() {
+		return vector.NewBoolEmpty(length, recordNulls)
+	}
+	out := vector.NewTrue(length)
+	for i, lhsField := range lhsRecord.Fields {
+		rhsField := rhs.Fields[i]
+		if lhsIndex != nil {
+			lhsField = vector.Pick(lhsField, lhsIndex)
+		}
+		if rhsIndex != nil {
+			rhsField = vector.Pick(rhsField, rhsIndex)
+		}
+		out = boolAnd(out, FlattenBool(p.Eval(lhsField, rhsField)))
+	}
+	if !recordNulls.IsZero() {
+		out.Bits = bitvec.And(out.Bits, bitvec.Not(recordNulls))
+		out.Nulls = bitvec.Or(out.Nulls, recordNulls)
+	}
+	return out
+}
+
+func boolAnd(lhs, rhs *vector.Bool) *vector.Bool {
+	and := bitvec.And(lhs.Bits, rhs.Bits)
+	if lhs.Nulls.IsZero() && rhs.Nulls.IsZero() {
+		return vector.NewBool(and, bitvec.Zero)
+	}
+	notfalse := bitvec.And(bitvec.Or(lhs.Bits, lhs.Nulls), bitvec.Or(rhs.Bits, rhs.Nulls))
+	nulls := bitvec.And(notfalse, bitvec.Or(lhs.Nulls, rhs.Nulls))
+	return vector.NewBool(and, nulls)
 }
 
 func (p *PredicateWalk) evalForList(lhs, rhs vector.Any, offsets, index []uint32) *vector.Bool {
