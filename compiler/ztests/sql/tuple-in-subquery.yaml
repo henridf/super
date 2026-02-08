@@ -16,6 +16,7 @@ spq: |
     FROM employees
     WHERE office = 'Sales'
   )
+# This completes the fix by asserting tuple IN (subquery) parity in VAM too.
 vector: true
 
 output: |
