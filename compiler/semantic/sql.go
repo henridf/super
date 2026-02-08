@@ -27,17 +27,19 @@ func (t *translator) sqlSelect(sel *ast.SQLSelect, demand []ast.Expr, seq sem.Se
 		t.error(sel, errors.New("SELECT clause has no selection"))
 		return seq, badTable
 	}
+	outerScope := t.scope.sql
 	seq, fromScope := t.selectFrom(sel.Loc, sel.From, seq, parentType)
 	if fromScope == nil || fromScope == badTable {
 		return seq, badTable
 	}
-	if t.scope.sql != nil {
+	if outerScope != nil && hasParentInput(parentType) {
+		seq = correlateSubqueryInput(sel, sel.From != nil, seq)
 		fromScope = &subqueryScope{
-			outer: t.scope.sql,
+			outer: outerScope,
 			inner: fromScope,
 		}
 	}
-	save := t.scope.sql
+	save := outerScope
 	scope := &selectScope{
 		in: fromScope,
 	}
@@ -728,6 +730,53 @@ func dedup(scores map[string]int, s string) string {
 
 func valuesExpr(e sem.Expr, seq sem.Seq) sem.Seq {
 	return append(seq, sem.NewValues(e, e))
+}
+
+func hasParentInput(typ super.Type) bool {
+	if typ == nil {
+		return false
+	}
+	_, isNull := super.TypeUnder(typ).(*super.TypeOfNull)
+	return !isNull
+}
+
+func correlateSubqueryInput(n ast.Node, hasFrom bool, seq sem.Seq) sem.Seq {
+	if !hasFrom {
+		return valuesExpr(correlatedScopeRecord(n, sem.NewThis(n, nil), sem.NewThis(n, nil)), seq)
+	}
+	outerPath := sem.Seq{
+		sem.NewValues(n, wrapField("outer", sem.NewThis(n, nil))),
+	}
+	return sem.Seq{
+		&sem.ForkOp{
+			Paths: []sem.Seq{outerPath, seq},
+		},
+		&sem.JoinOp{
+			Node:       n,
+			Style:      "cross",
+			LeftAlias:  "left",
+			RightAlias: "right",
+		},
+		sem.NewValues(n, correlatedScopeRecord(n, sem.NewThis(n, []string{"left", "outer"}), sem.NewThis(n, []string{"right"}))),
+	}
+}
+
+func correlatedScopeRecord(n ast.Node, outer, inner sem.Expr) *sem.RecordExpr {
+	return &sem.RecordExpr{
+		Node: n,
+		Elems: []sem.RecordElem{
+			&sem.FieldElem{
+				Node:  n,
+				Name:  "outer",
+				Value: outer,
+			},
+			&sem.FieldElem{
+				Node:  n,
+				Name:  "inner",
+				Value: inner,
+			},
+		},
+	}
 }
 
 func wrapThis(n ast.Node, field string) *sem.RecordExpr {
