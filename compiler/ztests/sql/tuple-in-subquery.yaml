@@ -16,6 +16,7 @@ spq: |
     FROM employees
     WHERE office = 'Sales'
   )
+vector: true
 
 output: |
   {employee_id:1,name:"Alice Chen",department_id:10,job_title:"Manager"}
