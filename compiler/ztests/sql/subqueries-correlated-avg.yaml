@@ -1,0 +1,35 @@
+script: |
+  super -s -I query.sql
+
+vector: true
+
+inputs:
+  - name: query.sql
+    data: |
+      WITH employees AS (
+        SELECT * FROM (VALUES
+          (1, 'Alice', 'HR', 50000),
+          (2, 'Bob', 'HR', 55000),
+          (3, 'Cara', 'IT', 70000),
+          (4, 'Dave', 'IT', 75000),
+          (5, 'Eve', 'Sales', 60000)
+        ) AS t(id, name, dept, salary)
+      )
+      SELECT e1.name,
+             e1.dept,
+             e1.salary,
+             (
+               SELECT AVG(e2.salary)
+               FROM employees e2
+               WHERE e2.dept = e1.dept
+             ) AS avg_dept_salary
+      FROM employees e1
+
+outputs:
+  - name: stdout
+    data: |
+      {name:"Alice",dept:"HR",salary:50000,avg_dept_salary:52500.}
+      {name:"Bob",dept:"HR",salary:55000,avg_dept_salary:52500.}
+      {name:"Cara",dept:"IT",salary:70000,avg_dept_salary:72500.}
+      {name:"Dave",dept:"IT",salary:75000,avg_dept_salary:72500.}
+      {name:"Eve",dept:"Sales",salary:60000,avg_dept_salary:60000.}

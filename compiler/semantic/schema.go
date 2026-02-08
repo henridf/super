@@ -241,14 +241,14 @@ func (s *subqueryScope) resolveQualified(table, col string) (field.Path, error) 
 		return nil, err
 	}
 	if path != nil {
-		return path, nil
+		return append([]string{"inner"}, path...), nil
 	}
 	path, err = s.outer.resolveQualified(table, col)
 	if err != nil {
 		return nil, err
 	}
 	if path != nil {
-		return nil, errors.New("correlated subqueries not currently supported")
+		return append([]string{"outer"}, path...), nil
 	}
 	return nil, nil
 }
@@ -353,14 +353,14 @@ func (s *subqueryScope) resolveUnqualified(col string) (field.Path, bool, error)
 		return nil, dyn, err
 	}
 	if path != nil {
-		return path, dyn, nil
+		return append([]string{"inner"}, path...), dyn, nil
 	}
 	path, dyn, err = s.outer.resolveUnqualified(col)
 	if err != nil {
 		return nil, dyn, err
 	}
 	if path != nil {
-		return nil, dyn, errors.New("correlated subqueries not currently supported")
+		return append([]string{"outer"}, path...), dyn, nil
 	}
 	return nil, false, nil
 }
@@ -437,7 +437,7 @@ func (s *staticTable) star(n ast.Node, table string, path field.Path) ([]*sem.Th
 }
 
 func (s *subqueryScope) star(n ast.Node, table string, path field.Path) ([]*sem.ThisExpr, error) {
-	return s.inner.star(n, table, path)
+	return s.inner.star(n, table, append(path, "inner"))
 }
 
 // spread left/right join legs into "this"
@@ -536,8 +536,14 @@ func (s *staticTable) resolveTable(n ast.Node, table string, path []string) (sem
 }
 
 func (s *subqueryScope) resolveTable(n ast.Node, table string, path []string) (sem.Expr, bool, error) {
-	// XXX should search outer once we have suppport for correlated subq
-	return s.inner.resolveTable(n, table, path)
+	e, dyn, err := s.inner.resolveTable(n, table, append(path, "inner"))
+	if err != nil {
+		return nil, dyn, err
+	}
+	if e != nil {
+		return e, dyn, nil
+	}
+	return s.outer.resolveTable(n, table, append(path, "outer"))
 }
 
 func (d *dynamicTable) String() string {
@@ -598,16 +604,10 @@ func (s *selectScope) gType(sctx *super.Context) super.Type {
 }
 
 func (s *subqueryScope) superType(sctx *super.Context, unknown *super.TypeError) super.Type {
-	// We are currently treating a subquery like the select body and
-	// not wrapping inner/outer paths etc. so for proper type checking
-	// we just use the inner type for now without any prefix.
-	// When we add support for correlated subqueries, the logic will be
-	// as commented out below.
-	return s.inner.superType(sctx, unknown)
-	//return sctx.MustLookupTypeRecord([]super.Field{
-	//	super.NewField("inner", s.inner.superType(sctx, unknown)),
-	//	super.NewField("outer", s.outer.superType(sctx, unknown)),
-	//})
+	return sctx.MustLookupTypeRecord([]super.Field{
+		super.NewField("inner", s.inner.superType(sctx, unknown)),
+		super.NewField("outer", s.outer.superType(sctx, unknown)),
+	})
 }
 
 func addTableAlias(t relTable, table string) relTable {

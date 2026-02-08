@@ -340,7 +340,6 @@ addressed in future SuperDB releases.
 
 |**Issue**|**Description**|
 |---------|----------------|
-|[super#6549](https://github.com/brimdata/super/issues/6549)|SQL: Correlated subqueries|
 |[super#6033](https://github.com/brimdata/super/issues/6033)|SQL: INTERSECT and EXCEPT|
 |[super#6074](https://github.com/brimdata/super/issues/6074)|SQL: Large cartesian product causes very long query runtime|
 |[super#5984](https://github.com/brimdata/super/issues/5984)|SQL: NULL values absent from JOIN output|
