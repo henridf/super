@@ -579,6 +579,18 @@ func (t *translator) binaryExpr(e *ast.BinaryExpr, inType super.Type) (sem.Expr,
 	if op == "." {
 		return t.dot(e, inType)
 	}
+	// For tuple IN/NOT IN subquery, mark the subquery as array before
+	// processing to prevent scalarSubqueryCheck from rejecting
+	// multi-column results.
+	var isTupleIn bool
+	if op == "in" || op == "not in" {
+		if _, ok := e.LHS.(*ast.TupleExpr); ok {
+			if sub, ok := e.RHS.(*ast.SubqueryExpr); ok {
+				sub.Array = true
+				isTupleIn = true
+			}
+		}
+	}
 	lhs, lhsType := t.expr(e.LHS, inType)
 	rhs, rhsType := t.expr(e.RHS, inType)
 	if op == "like" || op == "not like" {
@@ -605,6 +617,9 @@ func (t *translator) binaryExpr(e *ast.BinaryExpr, inType super.Type) (sem.Expr,
 	if op == "in" || op == "not in" {
 		if q, ok := rhs.(*sem.SubqueryExpr); ok {
 			q.Array = true
+			if isTupleIn {
+				t.normalizeTupleInSubquery(q, lhsType)
+			}
 		}
 	}
 	switch op {
@@ -1294,6 +1309,27 @@ func (t *translator) subqueryExpr(astExpr ast.Expr, array bool, body ast.Seq, in
 		outType = t.sctx.LookupTypeArray(outType)
 	}
 	return e, outType
+}
+
+// normalizeTupleInSubquery adds a values step to the subquery body that
+// renames its output fields to match the LHS tuple's c0, c1, ... names.
+// This follows the same pattern as UNION field renaming in sql.go.
+func (t *translator) normalizeTupleInSubquery(q *sem.SubqueryExpr, lhsType super.Type) {
+	rec, ok := super.TypeUnder(lhsType).(*super.TypeRecord)
+	if !ok {
+		return
+	}
+	var elems []sem.RecordElem
+	for i, f := range rec.Fields {
+		elems = append(elems, &sem.FieldElem{
+			Name: f.Name,
+			Value: &sem.IndexExpr{
+				Expr:  sem.NewThis(nil, nil),
+				Index: sem.NewLiteral(nil, super.NewInt64(int64(i))),
+			},
+		})
+	}
+	q.Body = append(q.Body, sem.NewValues(nil, &sem.RecordExpr{Elems: elems}))
 }
 
 func (t *translator) scalarSubqueryCheck(n ast.Node, seq sem.Seq, thisType super.Type) (sem.Seq, super.Type) {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/brimdata/super"
 	"github.com/brimdata/super/runtime/sam/expr/coerce"
+	"github.com/brimdata/super/scode"
 	"github.com/brimdata/super/vector"
 	"github.com/brimdata/super/vector/bitvec"
 )
@@ -58,6 +59,8 @@ func (c *Compare) eval(vecs ...vector.Any) vector.Any {
 		return c.compareNets(lhs, rhs, nulls)
 	case vector.KindType:
 		return c.compareTypeVals(lhs, rhs)
+	case vector.KindRecord:
+		return c.compareRecords(lhs, rhs, nulls)
 	}
 	lform, ok := vector.FormOf(lhs)
 	if !ok {
@@ -142,6 +145,32 @@ func isCompareOpSatisfied(opCode, i int) bool {
 		return i != 0
 	}
 	panic(opCode)
+}
+
+func (c *Compare) compareRecords(lhs, rhs vector.Any, nulls bitvec.Bits) vector.Any {
+	if c.opCode != vector.CompEQ && c.opCode != vector.CompNE {
+		s := fmt.Sprintf("type record incompatible with '%s' operator", vector.CompareOpToString(c.opCode))
+		return vector.NewStringError(c.sctx, s, lhs.Len())
+	}
+	out := vector.NewBoolEmpty(lhs.Len(), nulls)
+	var lb, rb scode.Builder
+	for i := range lhs.Len() {
+		if nulls.IsSet(i) {
+			continue
+		}
+		lb.Truncate()
+		rb.Truncate()
+		lhs.Serialize(&lb, i)
+		rhs.Serialize(&rb, i)
+		eq := bytes.Equal(lb.Bytes(), rb.Bytes())
+		if c.opCode == vector.CompNE {
+			eq = !eq
+		}
+		if eq {
+			out.Set(i)
+		}
+	}
+	return out
 }
 
 func (c *Compare) compareTypeVals(lhs, rhs vector.Any) vector.Any {

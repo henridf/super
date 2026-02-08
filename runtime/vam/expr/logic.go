@@ -258,6 +258,14 @@ func (p *PredicateWalk) Eval(vecs ...vector.Any) vector.Any {
 	}
 	switch rhs := rhs.(type) {
 	case *vector.Record:
+		// When both LHS and RHS are records, compare them directly
+		// rather than checking if LHS matches any field of RHS.
+		if lhs.Kind() == vector.KindRecord {
+			if index != nil {
+				return p.pred(lhs, vector.NewView(rhs, index))
+			}
+			return p.pred(lhs, rhs)
+		}
 		out := vector.NewFalse(lhs.Len())
 		for _, f := range rhs.Fields {
 			if index != nil {

@@ -1,0 +1,43 @@
+script: |
+  super -s -c "
+  SELECT employee_id, name, department_id, job_title
+  FROM employees.sup
+  WHERE (department_id, job_title) IN (
+      SELECT department_id, job_title
+      FROM employees.sup
+      WHERE office = 'Sales'
+  )"
+  echo ===
+  super -s -c "
+  SELECT employee_id, name, department_id, job_title
+  FROM employees.sup
+  WHERE (department_id, job_title) NOT IN (
+      SELECT department_id, job_title
+      FROM employees.sup
+      WHERE office = 'Sales'
+  )"
+
+vector: true
+
+inputs:
+  - name: employees.sup
+    data: |
+      {employee_id:1,name:"Alice Chen",department_id:10,job_title:"Manager",office:"Sales"}
+      {employee_id:2,name:"Bob Smith",department_id:10,job_title:"Manager",office:"Marketing"}
+      {employee_id:3,name:"Carol Jones",department_id:20,job_title:"Analyst",office:"Sales"}
+      {employee_id:4,name:"David Lee",department_id:15,job_title:"Director",office:"Engineering"}
+      {employee_id:5,name:"Eve Williams",department_id:20,job_title:"Analyst",office:"Marketing"}
+      {employee_id:6,name:"Frank Brown",department_id:30,job_title:"Developer",office:"Engineering"}
+      {employee_id:7,name:"Grace Davis",department_id:25,job_title:"Consultant",office:"Marketing"}
+
+outputs:
+  - name: stdout
+    data: |
+      {employee_id:1,name:"Alice Chen",department_id:10,job_title:"Manager"}
+      {employee_id:2,name:"Bob Smith",department_id:10,job_title:"Manager"}
+      {employee_id:3,name:"Carol Jones",department_id:20,job_title:"Analyst"}
+      {employee_id:5,name:"Eve Williams",department_id:20,job_title:"Analyst"}
+      ===
+      {employee_id:4,name:"David Lee",department_id:15,job_title:"Director"}
+      {employee_id:6,name:"Frank Brown",department_id:30,job_title:"Developer"}
+      {employee_id:7,name:"Grace Davis",department_id:25,job_title:"Consultant"}
